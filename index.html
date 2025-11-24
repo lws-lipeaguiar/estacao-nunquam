@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Estação Nunquam 27.84 — v4</title>
+<style>
+:root{
+  --bg:#000;
+  --panel:#07130a;
+  --text:#9be26b;
+  --muted:#4a6a2f;
+  --accent:#7fffd4;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;font-family: "Courier New", monospace;background:var(--bg);color:var(--text)}
+.container{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
+.panel{width:960px;max-width:96%;border-radius:10px;padding:18px;border:2px solid rgba(127,255,212,0.08);box-shadow:0 12px 40px rgba(0,0,0,0.7);background:linear-gradient(180deg, rgba(0,0,0,0.92), rgba(0,0,0,0.85))}
+.header{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.title{font-size:34px;color:var(--accent);font-weight:700;letter-spacing:1px}
+.controls{display:flex;gap:12px;align-items:center;margin-bottom:14px;justify-content:center}
+button{background:transparent;border:2px solid rgba(127,255,212,0.12);color:var(--text);padding:10px 18px;border-radius:8px;cursor:pointer;font-weight:700}
+button:active{transform:translateY(1px)}
+.console{height:420px;overflow:auto;padding:18px;background:rgba(0,0,0,0.6);border-radius:8px;border:1px solid rgba(127,255,212,0.06);box-shadow:inset 0 0 18px rgba(0,0,0,0.5)}
+.line{font-family:monospace;white-space:pre-wrap;color:var(--text);margin:6px 0}
+.logo{width:42px;height:42px;margin-right:10px}
+.small{font-size:13px;color:var(--muted);margin-top:10px}
+.modal{position:fixed;left:0;top:0;right:0;bottom:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,0.65)}
+.modal.show{display:flex}
+.modal .box{width:760px;max-width:92%;background:#07130a;border:1px solid rgba(127,255,212,0.06);padding:14px;border-radius:10px;color:var(--text)}
+.playlist-list{max-height:340px;overflow:auto;margin-top:10px}
+.play-item{padding:12px;border-bottom:1px solid rgba(127,255,212,0.03);display:flex;justify-content:space-between;align-items:center;cursor:pointer}
+.play-item:hover{background:rgba(127,255,212,0.02)}
+.tag-ok{color:var(--accent);font-size:12px;padding:4px 8px;border-radius:6px;border:1px solid rgba(127,255,212,0.05)}
+.tag-err{color:#ff8b8b;font-size:12px;padding:4px 8px;border-radius:6px;border:1px solid rgba(255,127,127,0.06)}
+.footer-note{margin-top:12px;color:var(--muted);font-size:13px}
+.tutorial-box{line-height:1.4}
+</style>
+</head>
+<body>
+  <div class="container">
+    <div class="panel" role="main" aria-label="Estação Nunquam">
+      <div class="header">
+        <svg class="logo" viewBox="0 0 42 42" xmlns="http://www.w3.org/2000/svg"><rect width="42" height="42" fill="#07130a"/><circle cx="14" cy="14" r="6" fill="#9be26b"/></svg>
+        <div>
+          <div class="title">Estação Nunquam 27.84</div>
+          <div class="small">Operador: Rondon Lee Riques — simulação</div>
+        </div>
+      </div>
+
+      <div style="display:flex;justify-content:center" class="controls">
+        <button id="toggleBtn" aria-pressed="false">LIGAR</button>
+        <button id="playlistBtn">PLAYLIST</button>
+        <button id="tutorialBtn">TUTORIAL</button>
+      </div>
+
+      <div id="console" class="console" aria-live="polite">
+        <div class="line">[PRONTO] Interface carregada. Clique em LIGAR para iniciar.</div>
+      </div>
+
+      <div class="footer-note">Dica: abra a playlist para escolher faixas; faixas marcadas ERRO simulam falhas.</div>
+    </div>
+  </div>
+
+  <!-- Modal: Playlist -->
+  <div id="modal" class="modal" role="dialog" aria-hidden="true">
+    <div class="box" role="document">
+      <h3 style="margin:0 0 8px 0">PLAYLIST</h3>
+      <div class="playlist-list" id="plist"></div>
+      <div style="text-align:right;margin-top:12px"><button id="closePl">FECHAR</button></div>
+    </div>
+  </div>
+
+  <!-- Modal: Tutorial -->
+  <div id="modalTutorial" class="modal" role="dialog" aria-hidden="true">
+    <div class="box tutorial-box" role="document">
+      <h3 style="margin:0 0 8px 0">TUTORIAL</h3>
+      <ol>
+        <li>Clique em <strong>LIGAR</strong> — você ouvirá um ruído de sintonia (~3s) e depois a transmissão.</li>
+        <li>Clique em <strong>PLAYLIST</strong> para ver as faixas; clicar numa faixa toca automaticamente.</li>
+        <li>Se aparecer <strong>ERRO</strong>, é uma simulação de sinal corrompido (chiado curto e mensagem).</li>
+        <li>Para pausar/retomar a reprodução, use o botão <strong>LIGAR</strong> (quando estiver tocando, mostra "PAUSAR").</li>
+      </ol>
+      <div style="text-align:right;margin-top:10px"><button id="closeTut">FECHAR</button></div>
+    </div>
+  </div>
+
+<script>
+/* ======= Web Audio + UI logic (v4) ======= */
+/* This file intentionally synthesizes audio with WebAudio so no external files are needed. */
+/* Works when the user clicks (Edge/Chrome-compatible). */
+
+const toggleBtn = document.getElementById('toggleBtn');
+const playlistBtn = document.getElementById('playlistBtn');
+const tutorialBtn = document.getElementById('tutorialBtn');
+const consoleEl = document.getElementById('console');
+const modal = document.getElementById('modal');
+const plist = document.getElementById('plist');
+const closePl = document.getElementById('closePl');
+const modalTutorial = document.getElementById('modalTutorial');
+const closeTut = document.getElementById('closeTut');
+
+let audioCtx = null;
+let currentSource = null;   // AudioBufferSourceNode or oscillator wrapper
+let playing = false;
+let randomMsgsInterval = null;
+
+/* Playlist config */
+const playlist = [
+  { id: 't1', title: '1. aula sobre códigos deep web', status: 'ok' },
+  { id: 't2', title: '2. conversa com HTML', status: 'ok' },
+  { id: 't3', title: '3. decifrado.mp3', status: 'ok' },
+  { id: null, title: '4. petardo-chivunk', status: 'erro' },
+  { id: null, title: '5. decifrar.mp3', status: 'erro' },
+  { id: null, title: '6. a resposta de tudo', status: 'erro' }
+];
+
+const messages = [
+  "[INFO] Sinal detectado.",
+  "[INFO] Decodificando fonemas...",
+  "[WARN] Frequência instável.",
+  "[INFO] Análise espectral: picos em 41Hz.",
+  "[ALERT] Possível sobreposição de coro invertido.",
+  "[INFO] Buscando origem: TECNOPUC..."
+];
+
+function log(msg){
+  const d = document.createElement('div');
+  d.className = 'line';
+  d.textContent = msg;
+  consoleEl.appendChild(d);
+  consoleEl.scrollTop = consoleEl.scrollHeight;
+}
+
+/* Random console messages loop */
+function startRandomMessages(){
+  if(randomMsgsInterval) return;
+  randomMsgsInterval = setInterval(()=>{
+    const m = messages[Math.floor(Math.random()*messages.length)];
+    log(m);
+  }, 3000 + Math.random()*2500);
+}
+function stopRandomMessages(){
+  if(randomMsgsInterval){ clearInterval(randomMsgsInterval); randomMsgsInterval = null; }
+}
+
+/* Initialize AudioContext lazily on first user action */
+function ensureAudio(){
+  if(!audioCtx){
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+}
+
+/* Generate noise buffer (white-ish) for tuning and glitch */
+function makeNoiseBuffer(durationSec){
+  ensureAudio();
+  const sr = audioCtx.sampleRate;
+  const len = Math.floor(durationSec * sr);
+  const buff = audioCtx.createBuffer(1, len, sr);
+  const data = buff.getChannelData(0);
+  for(let i=0;i<len;i++){
+    // white noise with slight envelope
+    const env = 1 - (i/len)*0.2;
+    data[i] = (Math.random()*2-1) * 0.25 * env;
+  }
+  return buff;
+}
+
+/* Generate a simple sine-ish buffer for a "track" */
+function makeSineBuffer(durationSec, baseFreq){
+  ensureAudio();
+  const sr = audioCtx.sampleRate;
+  const len = Math.floor(durationSec * sr);
+  const buff = audioCtx.createBuffer(1, len, sr);
+  const data = buff.getChannelData(0);
+  for(let i=0;i<len;i++){
+    const t = i/sr;
+    // add a bit of harmonic richness
+    const s = Math.sin(2*Math.PI*baseFreq*t)*0.6
+            + Math.sin(2*Math.PI*(baseFreq*2)*t)*0.12
+            + Math.sin(2*Math.PI*(baseFreq*3)*t)*0.06;
+    // fade in/out slight
+    const env = Math.min(1, t/0.12) * (1 - Math.max(0, (t - (durationSec-0.15))/0.15));
+    data[i] = s * 0.18 * env;
+  }
+  return buff;
+}
+
+/* Play buffer and return the source node */
+function playBuffer(buffer, onended){
+  ensureAudio();
+  stopCurrent();
+  const src = audioCtx.createBufferSource();
+  src.buffer = buffer;
+  const gain = audioCtx.createGain();
+  gain.gain.value = 1.0;
+  src.connect(gain).connect(audioCtx.destination);
+  src.onended = () => {
+    if(typeof onended === 'function') onended();
+  };
+  src.start();
+  currentSource = { node: src, gainNode: gain };
+  return currentSource;
+}
+
+/* Stop current playing */
+function stopCurrent(){
+  if(currentSource && currentSource.node){
+    try{ currentSource.node.onended = null; currentSource.node.stop(); }catch(e){}
+    try{ currentSource.gainNode.disconnect(); }catch(e){}
+    currentSource = null;
+  }
+  playing = false;
+  toggleBtn.textContent = 'LIGAR';
+  toggleBtn.setAttribute('aria-pressed','false');
+  stopRandomMessages();
+}
+
+/* Play tuned sequence: noise (3s) then default track (track1) */
+async function startWithTuning(){
+  ensureAudio();
+  stopCurrent();
+  // tuning noise
+  log('[SINTONIA] Tentando conexão...');
+  const tuneBuf = makeNoiseBuffer(3.0);
+  const tuneSrc = playBuffer(tuneBuf, ()=>{
+    log('[SINTONIA] Sinal captado. Iniciando transmissão.');
+    // after tune, play default track
+    playPlaylistTrackByIndex(0);
+  });
+  playing = true;
+  toggleBtn.textContent = 'PAUSAR';
+  toggleBtn.setAttribute('aria-pressed','true');
+}
+
+/* Play playlist item by index (if status ok play generated track, else simulate error) */
+function playPlaylistTrackByIndex(idx){
+  const it = playlist[idx];
+  if(!it){ log('!! Item inválido'); return; }
+  stopCurrent();
+  if(it.status === 'erro'){
+    log('⚠️ ' + it.title + ' — status=ERRO (simulando falha)');
+    const gl = makeNoiseBuffer(0.25);
+    playBuffer(gl);
+    // no messages loop for errors
+    return;
+  }
+  // generate track buffers for three different tracks
+  const bufferMap = {
+    t1: makeSineBuffer(12.0, 190),
+    t2: makeSineBuffer(9.0, 330),
+    t3: makeSineBuffer(7.5, 520)
+  };
+  const buf = bufferMap[it.id] || makeSineBuffer(8.0, 300);
+  playBuffer(buf, ()=>{
+    log('[END] ' + it.title + ' finalizada.');
+    stopRandomMessages();
+    stopCurrent();
+  });
+  log('[PLAY] Tocando: ' + it.title);
+  startRandomMessages();
+  playing = true;
+  toggleBtn.textContent = 'PAUSAR';
+  toggleBtn.setAttribute('aria-pressed','true');
+}
+
+/* Build modal playlist UI */
+function buildPlaylist(){
+  plist.innerHTML = '';
+  playlist.forEach((it, idx)=>{
+    const div = document.createElement('div');
+    div.className = 'play-item';
+    div.innerHTML = `<div>${it.title}</div><div class="${it.status==='ok' ? 'tag-ok' : 'tag-err'}">${it.status==='ok' ? 'OK' : 'ERRO'}</div>`;
+    div.addEventListener('click', ()=>{
+      modal.classList.remove('show');
+      modal.setAttribute('aria-hidden','true');
+      // play selected
+      playPlaylistTrackByIndex(idx);
+    });
+    plist.appendChild(div);
+  });
+}
+
+/* Hook UI events */
+toggleBtn.addEventListener('click', ()=>{
+  // On first click resume audio context (Edge/Chrome requires resume after user gesture)
+  ensureAudio();
+  if(audioCtx.state === 'suspended') audioCtx.resume().catch(()=>{});
+  if(playing){
+    // pause
+    if(currentSource && currentSource.node) {
+      try{ currentSource.node.stop(); }catch(e){}
+      // note: our currentBufferSource can't "pause" gracefully; simpler: emulate pause by stopping and we can restart selected track from start.
+    }
+    playing = false;
+    toggleBtn.textContent = 'LIGAR';
+    toggleBtn.setAttribute('aria-pressed','false');
+    log('[PAUSE] Reprodução pausada.');
+    stopRandomMessages();
+  } else {
+    // if nothing playing, start tuning sequence; else resume by replaying the same track from start
+    if(!currentSource){
+      startWithTuning();
+    } else {
+      // if we had stopped current but still have a "current selection", we re-trigger it by replaying
+      // For simplicity, restart the first ok item
+      const okIdx = playlist.findIndex(p=>p.status==='ok');
+      if(okIdx>=0) playPlaylistTrackByIndex(okIdx);
+      else log('Nenhuma faixa disponível para reprodução.');
+    }
+  }
+});
+
+/* Playlist button */
+playlistBtn.addEventListener('click', ()=>{
+  buildPlaylist();
+  modal.classList.add('show');
+  modal.setAttribute('aria-hidden','false');
+});
+
+/* Tutorial button */
+tutorialBtn.addEventListener('click', ()=>{
+  modalTutorial.classList.add('show');
+  modalTutorial.setAttribute('aria-hidden','false');
+});
+
+/* Close handlers */
+closePl.addEventListener('click', ()=> { modal.classList.remove('show'); modal.setAttribute('aria-hidden','true'); });
+modal.addEventListener('click', (e)=> { if(e.target === modal){ modal.classList.remove('show'); modal.setAttribute('aria-hidden','true'); } });
+closeTut.addEventListener('click', ()=> { modalTutorial.classList.remove('show'); modalTutorial.setAttribute('aria-hidden','true'); });
+modalTutorial.addEventListener('click', (e)=> { if(e.target === modalTutorial){ modalTutorial.classList.remove('show'); modalTutorial.setAttribute('aria-hidden','true'); } });
+
+/* Initialize UI */
+buildPlaylist();
+log('[PRONTO] Versão 4 carregada. Clique em PLAYLIST para escolher faixa ou LIGAR para iniciar.');
+</script>
+</body>
+</html>
